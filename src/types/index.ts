@@ -58,3 +58,26 @@ export interface DateRange {
   startDate: string;
   endDate: string;
 }
+
+export interface LowDiffRange {
+  startDate: string;
+  endDate: string;
+  consecutiveDays: number;
+}
+
+export interface DataPointDetail {
+  binNumber: string;
+  recordDate: string;
+  avgDiff: number;
+  avgCoreTemp: number;
+  avgSurfaceTemp: number;
+  inLowDiffRange: boolean;
+  consecutiveDays?: number;
+}
+
+export interface BrushRange {
+  startIndex: number;
+  endIndex: number;
+  startDate: string;
+  endDate: string;
+}

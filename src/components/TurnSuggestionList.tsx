@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Check, Calendar, Thermometer, ArrowRight } from 'lucide-react';
+import { AlertTriangle, Check, Calendar, Thermometer, ArrowRight, Crosshair } from 'lucide-react';
 import type { TurnSuggestion, CompostBin } from '../types';
 import { formatDateCN, getBinColor } from '../utils/format';
 
@@ -7,12 +7,16 @@ interface TurnSuggestionListProps {
   suggestions: TurnSuggestion[];
   bins: CompostBin[];
   onConfirmTurn: (binId: string) => Promise<void>;
+  onSuggestionClick?: (suggestion: TurnSuggestion) => void;
+  focusBin?: string | null;
 }
 
 export default function TurnSuggestionList({
   suggestions,
   bins,
   onConfirmTurn,
+  onSuggestionClick,
+  focusBin,
 }: TurnSuggestionListProps) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
@@ -70,7 +74,12 @@ export default function TurnSuggestionList({
               {suggestions.map((suggestion, index) => (
                 <tr
                   key={suggestion.binNumber}
-                  className="border-b border-gray-50 hover:bg-red-50/30 transition-colors"
+                  className={`border-b border-gray-50 transition-colors cursor-pointer ${
+                    focusBin === suggestion.binNumber
+                      ? 'bg-[#2D5A27]/10 ring-2 ring-[#2D5A27] ring-inset'
+                      : 'hover:bg-red-50/30'
+                  }`}
+                  onClick={() => onSuggestionClick?.(suggestion)}
                   style={{
                     animation: `fadeInUp 0.4s ease-out ${400 + index * 100}ms both`,
                     animationFillMode: 'backwards',
@@ -83,6 +92,9 @@ export default function TurnSuggestionList({
                         style={{ backgroundColor: getBinColor(suggestion.binNumber) }}
                       />
                       <span className="font-semibold text-gray-800">{suggestion.binNumber}</span>
+                      {focusBin === suggestion.binNumber && (
+                        <Crosshair className="w-4 h-4 text-[#2D5A27]" />
+                      )}
                       {suggestion.isDataExpired && (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600 ml-1">
                           数据已过期
@@ -128,7 +140,7 @@ export default function TurnSuggestionList({
                   </td>
                   <td className="py-4 px-4 text-right">
                     <button
-                      onClick={() => handleConfirm(suggestion)}
+                      onClick={(e) => { e.stopPropagation(); handleConfirm(suggestion); }}
                       disabled={confirmingId === bins.find(b => b.binNumber === suggestion.binNumber)?.id}
                       className="px-4 py-2 bg-gradient-to-r from-[#2D5A27] to-[#3F7D34] text-white rounded-lg text-sm font-medium hover:from-[#3F7D34] hover:to-[#558B2F] hover:scale-105 active:scale-95 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center gap-1.5 ml-auto"
                     >

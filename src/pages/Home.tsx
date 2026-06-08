@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Leaf, Box, AlertTriangle, Calendar, Thermometer } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Leaf, Box, AlertTriangle, Calendar, Thermometer, X } from 'lucide-react';
 import dayjs from 'dayjs';
 import StatCard from '../components/StatCard';
 import FilterBar from '../components/FilterBar';
@@ -8,8 +8,8 @@ import TurnSuggestionList from '../components/TurnSuggestionList';
 import CsvImport from '../components/CsvImport';
 import Toast from '../components/Toast';
 import { binsApi, analysisApi } from '../services/api';
-import type { CompostBin, AnalysisResult } from '../types';
-import { getDateRange, getToday, formatDateCN } from '../utils/format';
+import type { CompostBin, AnalysisResult, LowDiffRange, DataPointDetail, TurnSuggestion } from '../types';
+import { getDateRange, getToday, formatDateCN, getBinColor } from '../utils/format';
 
 interface ToastMessage {
   id: number;
@@ -34,6 +34,11 @@ export default function Home() {
   const [todayImported, setTodayImported] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [dateRangeError, setDateRangeError] = useState<string | null>(null);
+  const [focusBin, setFocusBin] = useState<string | null>(null);
+  const [lowDiffRange, setLowDiffRange] = useState<LowDiffRange | null>(null);
+  const [isBrushing, setIsBrushing] = useState(false);
+  const [dataPointDetail, setDataPointDetail] = useState<DataPointDetail | null>(null);
+  const chartRef = useRef<HTMLDivElement>(null);
 
   const showToast = useCallback((message: string, type: 'error' | 'success' | 'warning' = 'error') => {
     const id = Date.now();
@@ -76,28 +81,11 @@ export default function Home() {
     loadData();
   }, [loadData]);
 
-  const handleConfirmTurn = async (binId: string) => {
-    try {
-      const response = await binsApi.confirmTurn(binId, getToday());
-      if (response.success) {
-        showToast('翻堆确认成功', 'success');
-      }
-      await loadData();
-    } catch (error) {
-      console.error('Failed to confirm turn:', error);
-      const apiError = error as ApiError;
-      const errorMessage = apiError.response?.data?.error || apiError.message || '翻堆确认失败，请稍后重试';
-      showToast(errorMessage, 'error');
-    }
-  };
+
 
   const handleImportSuccess = () => {
     setTodayImported(prev => prev + 1);
     loadData();
-  };
-
-  const handleBinChange = (bins: string[]) => {
-    setSelectedBins(bins);
   };
 
   const handleDateChange = (startDate: string, endDate: string) => {
@@ -107,6 +95,94 @@ export default function Home() {
       setDateRangeError(null);
     }
     setDateRange({ startDate, endDate });
+  };
+
+  const handleSuggestionClick = (suggestion: TurnSuggestion) => {
+    setFocusBin(suggestion.binNumber);
+    const records = suggestion.latestRecords;
+    if (records.length > 0) {
+      const sortedRecords = [...records].sort((a, b) => 
+        new Date(a.recordDate).getTime() - new Date(b.recordDate).getTime()
+      );
+      setLowDiffRange({
+        startDate: sortedRecords[0].recordDate,
+        endDate: sortedRecords[sortedRecords.length - 1].recordDate,
+        consecutiveDays: suggestion.consecutiveLowDiffDays,
+      });
+    }
+    chartRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const clearFocusAndBrush = useCallback(() => {
+    setFocusBin(null);
+    setLowDiffRange(null);
+    setIsBrushing(false);
+    setDataPointDetail(null);
+  }, []);
+
+  const handleBinChangeWithReset = (bins: string[]) => {
+    clearFocusAndBrush();
+    setSelectedBins(bins);
+  };
+
+  const handleRefreshWithReset = () => {
+    clearFocusAndBrush();
+    loadData();
+  };
+
+  const handleBrushEnd = (startDate: string, endDate: string) => {
+    setIsBrushing(false);
+    setDateRange({ startDate, endDate });
+  };
+
+  const handleBrushStart = () => {
+    setIsBrushing(true);
+  };
+
+  const handleDataPointClick = (detail: DataPointDetail) => {
+    if (focusBin && lowDiffRange) {
+      const pointDate = new Date(detail.recordDate);
+      const startDate = new Date(lowDiffRange.startDate);
+      const endDate = new Date(lowDiffRange.endDate);
+      detail.inLowDiffRange = detail.binNumber === focusBin && 
+        pointDate >= startDate && pointDate <= endDate;
+      if (detail.inLowDiffRange) {
+        let consecutiveDays = 1;
+        const binRecords = analysis?.dailyAvgDiffs
+          .filter(d => d.binNumber === detail.binNumber)
+          .sort((a, b) => new Date(a.recordDate).getTime() - new Date(b.recordDate).getTime()) || [];
+        const pointIndex = binRecords.findIndex(r => r.recordDate === detail.recordDate);
+        for (let i = pointIndex - 1; i >= 0; i--) {
+          if (binRecords[i].avgDiff < 5) {
+            consecutiveDays++;
+          } else {
+            break;
+          }
+        }
+        detail.consecutiveDays = consecutiveDays;
+      }
+    }
+    setDataPointDetail(detail);
+  };
+
+  const handleConfirmTurnWithReset = async (binId: string) => {
+    const bin = bins.find(b => b.id === binId);
+    try {
+      const response = await binsApi.confirmTurn(binId, getToday());
+      if (response.success) {
+        showToast('翻堆确认成功', 'success');
+        if (bin && focusBin === bin.binNumber) {
+          setFocusBin(null);
+          setLowDiffRange(null);
+        }
+      }
+      await loadData();
+    } catch (error) {
+      console.error('Failed to confirm turn:', error);
+      const apiError = error as ApiError;
+      const errorMessage = apiError.response?.data?.error || apiError.message || '翻堆确认失败，请稍后重试';
+      showToast(errorMessage, 'error');
+    }
   };
 
   const totalRecords = analysis?.dailyAvgDiffs.length || 0;
@@ -198,9 +274,9 @@ export default function Home() {
               selectedBins={selectedBins}
               startDate={dateRange.startDate}
               endDate={dateRange.endDate}
-              onBinChange={handleBinChange}
+              onBinChange={handleBinChangeWithReset}
               onDateChange={handleDateChange}
-              onRefresh={loadData}
+              onRefresh={handleRefreshWithReset}
             />
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
@@ -235,10 +311,16 @@ export default function Home() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-              <div className="lg:col-span-2">
+              <div className="lg:col-span-2" ref={chartRef}>
                 <TempChart
                   dailyAvgDiffs={analysis?.dailyAvgDiffs || []}
                   selectedBins={selectedBins}
+                  focusBin={focusBin}
+                  lowDiffRange={lowDiffRange}
+                  isBrushing={isBrushing}
+                  onBrushStart={handleBrushStart}
+                  onBrushEnd={handleBrushEnd}
+                  onDataPointClick={handleDataPointClick}
                 />
               </div>
               <div className="space-y-6">
@@ -293,13 +375,68 @@ export default function Home() {
                 <TurnSuggestionList
                   suggestions={analysis?.turnSuggestions || []}
                   bins={bins}
-                  onConfirmTurn={handleConfirmTurn}
+                  onConfirmTurn={handleConfirmTurnWithReset}
+                  onSuggestionClick={handleSuggestionClick}
+                  focusBin={focusBin}
                 />
               </div>
               <div>
                 <CsvImport onImportSuccess={handleImportSuccess} />
               </div>
             </div>
+
+            {dataPointDetail && (
+              <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setDataPointDetail(null)}>
+                <div className="bg-white rounded-2xl p-6 shadow-2xl max-w-md w-full mx-4" onClick={e => e.stopPropagation()}>
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-4 h-4 rounded-full"
+                        style={{ backgroundColor: getBinColor(dataPointDetail.binNumber) }}
+                      />
+                      <h3 className="text-lg font-semibold text-gray-800">
+                        {dataPointDetail.binNumber} 箱 · {formatDateCN(dataPointDetail.recordDate)}
+                      </h3>
+                    </div>
+                    <button
+                      onClick={() => setDataPointDetail(null)}
+                      className="p-1 hover:bg-gray-100 rounded-lg transition-colors"
+                    >
+                      <X className="w-5 h-5 text-gray-400" />
+                    </button>
+                  </div>
+                  <div className="space-y-3">
+                    <div className="flex justify-between items-center py-2 border-b border-gray-100">
+                      <span className="text-gray-600">堆心温度</span>
+                      <span className="font-semibold text-gray-800">{dataPointDetail.avgCoreTemp}℃</span>
+                    </div>
+                    <div className="flex justify-between items-center py-2 border-b border-gray-100">
+                      <span className="text-gray-600">表层温度</span>
+                      <span className="font-semibold text-gray-800">{dataPointDetail.avgSurfaceTemp}℃</span>
+                    </div>
+                    <div className="flex justify-between items-center py-2 border-b border-gray-100">
+                      <span className="text-gray-600">温差</span>
+                      <span className={`font-semibold ${dataPointDetail.avgDiff < 5 ? 'text-red-600' : 'text-[#2D5A27]'}`}>
+                        {dataPointDetail.avgDiff}℃
+                      </span>
+                    </div>
+                    {dataPointDetail.inLowDiffRange && dataPointDetail.consecutiveDays && (
+                      <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-xl">
+                        <p className="text-red-700 font-medium">
+                          ⚠️ 已连续 {dataPointDetail.consecutiveDays} 天低于阈值
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => setDataPointDetail(null)}
+                    className="w-full mt-6 py-3 bg-gradient-to-r from-[#2D5A27] to-[#3F7D34] text-white rounded-xl font-medium hover:from-[#3F7D34] hover:to-[#558B2F] transition-all"
+                  >
+                    关闭
+                  </button>
+                </div>
+              </div>
+            )}
           </>
         )}
       </main>
