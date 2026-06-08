@@ -1,0 +1,255 @@
+import { useState, useEffect, useCallback } from 'react';
+import { Leaf, Box, AlertTriangle, Calendar, Thermometer } from 'lucide-react';
+import dayjs from 'dayjs';
+import StatCard from '../components/StatCard';
+import FilterBar from '../components/FilterBar';
+import TempChart from '../components/TempChart';
+import TurnSuggestionList from '../components/TurnSuggestionList';
+import CsvImport from '../components/CsvImport';
+import { binsApi, analysisApi } from '../services/api';
+import type { CompostBin, AnalysisResult } from '../types';
+import { getDateRange, getToday, formatDateCN } from '../utils/format';
+
+export default function Home() {
+  const [bins, setBins] = useState<CompostBin[]>([]);
+  const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [selectedBins, setSelectedBins] = useState<string[]>([]);
+  const [dateRange, setDateRange] = useState(getDateRange(30));
+  const [todayImported, setTodayImported] = useState(0);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [binsRes, analysisRes] = await Promise.all([
+        binsApi.getAll(),
+        analysisApi.getAnalysis({
+          binNumbers: selectedBins.length > 0 ? selectedBins : undefined,
+          startDate: dateRange.startDate,
+          endDate: dateRange.endDate,
+        }),
+      ]);
+
+      if (binsRes.data) {
+        setBins(binsRes.data);
+      }
+      if (analysisRes.data) {
+        setAnalysis(analysisRes.data);
+      }
+    } catch (error) {
+      console.error('Failed to load data:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedBins, dateRange]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleConfirmTurn = async (binId: string) => {
+    try {
+      await binsApi.confirmTurn(binId, getToday());
+      await loadData();
+    } catch (error) {
+      console.error('Failed to confirm turn:', error);
+    }
+  };
+
+  const handleImportSuccess = () => {
+    setTodayImported(prev => prev + 1);
+    loadData();
+  };
+
+  const handleBinChange = (bins: string[]) => {
+    setSelectedBins(bins);
+  };
+
+  const handleDateChange = (startDate: string, endDate: string) => {
+    setDateRange({ startDate, endDate });
+  };
+
+  const totalRecords = analysis?.dailyAvgDiffs.length || 0;
+  const binsNeedTurn = analysis?.binsNeedTurn || 0;
+  const totalBins = analysis?.totalBins || 0;
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-green-50 via-white to-emerald-50">
+      <style>{`
+        @keyframes fadeInUp {
+          from {
+            opacity: 0;
+            transform: translateY(20px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+        @keyframes pulse {
+          0%, 100% {
+            opacity: 1;
+          }
+          50% {
+            opacity: 0.5;
+          }
+        }
+        .animate-pulse-slow {
+          animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+      `}</style>
+
+      <header className="bg-white/80 backdrop-blur-md border-b border-green-100 sticky top-0 z-40">
+        <div className="max-w-7xl mx-auto px-6 py-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#2D5A27] to-[#558B2F] flex items-center justify-center shadow-lg shadow-[#2D5A27]/25">
+                <Leaf className="w-6 h-6 text-white" />
+              </div>
+              <div>
+                <h1
+                  className="text-xl font-bold text-gray-800"
+                  style={{ fontFamily: '"Noto Serif SC", serif' }}
+                >
+                  社区堆肥箱翻堆间隔分析系统
+                </h1>
+                <p className="text-sm text-gray-500">智能监控 · 科学翻堆 · 高效堆肥</p>
+              </div>
+            </div>
+            <div className="text-right">
+              <p className="text-sm text-gray-500">当前日期</p>
+              <p className="font-semibold text-[#2D5A27]">{formatDateCN(dayjs())}</p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-6 py-8">
+        {loading && (
+          <div className="flex items-center justify-center py-20">
+            <div className="w-12 h-12 border-4 border-[#2D5A27]/20 border-t-[#2D5A27] rounded-full animate-spin" />
+            <span className="ml-4 text-gray-500">加载数据中...</span>
+          </div>
+        )}
+
+        {!loading && (
+          <>
+            <FilterBar
+              bins={bins}
+              selectedBins={selectedBins}
+              startDate={dateRange.startDate}
+              endDate={dateRange.endDate}
+              onBinChange={handleBinChange}
+              onDateChange={handleDateChange}
+              onRefresh={loadData}
+            />
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
+              <StatCard
+                title="堆肥箱总数"
+                value={`${totalBins} 个`}
+                icon={Box}
+                color="#2D5A27"
+                delay={0}
+              />
+              <StatCard
+                title="建议翻堆"
+                value={`${binsNeedTurn} 个`}
+                icon={AlertTriangle}
+                color="#DC2626"
+                delay={100}
+              />
+              <StatCard
+                title="温度记录数"
+                value={`${totalRecords} 条`}
+                icon={Thermometer}
+                color="#7CB342"
+                delay={200}
+              />
+              <StatCard
+                title="今日导入"
+                value={`${todayImported} 批`}
+                icon={Calendar}
+                color="#8D6E63"
+                delay={300}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+              <div className="lg:col-span-2">
+                <TempChart
+                  dailyAvgDiffs={analysis?.dailyAvgDiffs || []}
+                  selectedBins={selectedBins}
+                />
+              </div>
+              <div className="space-y-6">
+                <div className="bg-white rounded-2xl p-6 shadow-lg border border-gray-100" style={{ animation: 'fadeInUp 0.6s ease-out 250ms both' }}>
+                  <h3 className="text-lg font-semibold text-gray-800 mb-4" style={{ fontFamily: '"Noto Serif SC", serif' }}>
+                    翻堆规则说明
+                  </h3>
+                  <div className="space-y-3 text-sm text-gray-600">
+                    <div className="flex items-start gap-3">
+                      <span className="w-6 h-6 rounded-full bg-red-100 text-red-600 flex items-center justify-center font-bold text-xs flex-shrink-0">1</span>
+                      <p>计算每箱每日堆心与表层温度的<strong className="text-gray-800">温差平均值</strong></p>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <span className="w-6 h-6 rounded-full bg-red-100 text-red-600 flex items-center justify-center font-bold text-xs flex-shrink-0">2</span>
+                      <p>连续 <strong className="text-red-600">3 天</strong> 温差平均值 <strong className="text-red-600">&lt; 5℃</strong></p>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <span className="w-6 h-6 rounded-full bg-red-100 text-red-600 flex items-center justify-center font-bold text-xs flex-shrink-0">3</span>
+                      <p>距离上次翻堆日期 <strong className="text-red-600">≥ 14 天</strong></p>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <span className="w-6 h-6 rounded-full bg-green-100 text-green-600 flex items-center justify-center font-bold text-xs flex-shrink-0">✓</span>
+                      <p>同时满足以上条件，标记为 <strong className="text-[#2D5A27]">「建议翻堆」</strong></p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-gradient-to-br from-[#2D5A27] to-[#558B2F] rounded-2xl p-6 shadow-lg text-white" style={{ animation: 'fadeInUp 0.6s ease-out 350ms both' }}>
+                  <h3 className="text-lg font-semibold mb-3" style={{ fontFamily: '"Noto Serif SC", serif' }}>
+                    翻堆小贴士
+                  </h3>
+                  <ul className="space-y-2 text-sm text-green-100">
+                    <li className="flex items-start gap-2">
+                      <span className="text-green-300">•</span>
+                      翻堆可增加氧气供应，促进好氧微生物活动
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="text-green-300">•</span>
+                      翻堆时注意将外层物料翻到中心
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="text-green-300">•</span>
+                      如物料过干，可适量洒水调节湿度
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="lg:col-span-2">
+                <TurnSuggestionList
+                  suggestions={analysis?.turnSuggestions || []}
+                  bins={bins}
+                  onConfirmTurn={handleConfirmTurn}
+                />
+              </div>
+              <div>
+                <CsvImport onImportSuccess={handleImportSuccess} />
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+
+      <footer className="mt-12 py-6 border-t border-gray-100 bg-white/50">
+        <div className="max-w-7xl mx-auto px-6 text-center text-sm text-gray-400">
+          <p>社区堆肥箱翻堆间隔分析系统 · 助力社区有机废弃物资源化利用</p>
+        </div>
+      </footer>
+    </div>
+  );
+}

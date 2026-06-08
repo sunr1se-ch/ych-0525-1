@@ -1,0 +1,53 @@
+export interface CompostBin {
+  id: string;
+  binNumber: string;
+  volume: number;
+  lastTurnDate: string;
+  createdAt: string;
+}
+
+export interface TemperatureRecord {
+  id: string;
+  binNumber: string;
+  recordDate: string;
+  coreTemp: number;
+  surfaceTemp: number;
+  createdAt: string;
+}
+
+export interface DailyAvgDiff {
+  binNumber: string;
+  recordDate: string;
+  avgDiff: number;
+  avgCoreTemp: number;
+  avgSurfaceTemp: number;
+}
+
+export interface TurnSuggestion {
+  binNumber: string;
+  volume: number;
+  lastTurnDate: string;
+  daysSinceLastTurn: number;
+  consecutiveLowDiffDays: number;
+  latestRecords: DailyAvgDiff[];
+}
+
+export interface AnalysisResult {
+  totalBins: number;
+  binsNeedTurn: number;
+  dailyAvgDiffs: DailyAvgDiff[];
+  turnSuggestions: TurnSuggestion[];
+}
+
+export interface ApiResponse<T> {
+  success: boolean;
+  data?: T;
+  error?: string;
+  message?: string;
+}
+
+export interface ImportResult {
+  success: boolean;
+  imported: number;
+  errors: string[];
+}
