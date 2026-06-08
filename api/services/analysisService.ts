@@ -72,6 +72,8 @@ export function getAllBins(): Promise<CompostBin[]> {
   });
 }
 
+const DATA_EXPIRE_DAYS = 3;
+
 export async function getAnalysis(
   binNumbers?: string[],
   startDate?: string,
@@ -83,6 +85,8 @@ export async function getAnalysis(
   const today = new Date().toISOString().split('T')[0];
   const turnSuggestions: TurnSuggestion[] = [];
 
+  const binsWithData = new Set(dailyAvgDiffs.map(d => d.binNumber));
+
   for (const bin of bins) {
     if (binNumbers && binNumbers.length > 0 && !binNumbers.includes(bin.binNumber)) {
       continue;
@@ -93,6 +97,10 @@ export async function getAnalysis(
       .sort((a, b) => new Date(b.recordDate).getTime() - new Date(a.recordDate).getTime());
 
     if (binRecords.length === 0) continue;
+
+    const latestRecordDate = binRecords[0].recordDate;
+    const daysSinceLatestRecord = daysBetween(latestRecordDate, today);
+    const isDataExpired = daysSinceLatestRecord > DATA_EXPIRE_DAYS;
 
     let consecutiveLowDiff = 0;
     const latestRecords: DailyAvgDiff[] = [];
@@ -120,12 +128,21 @@ export async function getAnalysis(
         daysSinceLastTurn,
         consecutiveLowDiffDays: consecutiveLowDiff,
         latestRecords,
+        isDataExpired,
+        daysSinceLatestRecord,
       });
     }
   }
 
+  let totalBins: number;
+  if (binNumbers && binNumbers.length > 0) {
+    totalBins = binNumbers.filter(b => binsWithData.has(b)).length;
+  } else {
+    totalBins = binsWithData.size;
+  }
+
   return {
-    totalBins: binNumbers && binNumbers.length > 0 ? binNumbers.length : bins.length,
+    totalBins,
     binsNeedTurn: turnSuggestions.length,
     dailyAvgDiffs,
     turnSuggestions,

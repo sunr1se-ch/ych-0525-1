@@ -30,6 +30,8 @@ export interface TurnSuggestion {
   daysSinceLastTurn: number;
   consecutiveLowDiffDays: number;
   latestRecords: DailyAvgDiff[];
+  isDataExpired?: boolean;
+  daysSinceLatestRecord?: number;
 }
 
 export interface AnalysisResult {

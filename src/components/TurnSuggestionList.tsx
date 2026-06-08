@@ -83,7 +83,17 @@ export default function TurnSuggestionList({
                         style={{ backgroundColor: getBinColor(suggestion.binNumber) }}
                       />
                       <span className="font-semibold text-gray-800">{suggestion.binNumber}</span>
+                      {suggestion.isDataExpired && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600 ml-1">
+                          数据已过期
+                        </span>
+                      )}
                     </div>
+                    {suggestion.isDataExpired && suggestion.daysSinceLatestRecord && (
+                      <p className="text-xs text-gray-500 mt-1">
+                        最新测温数据为 {suggestion.daysSinceLatestRecord} 天前
+                      </p>
+                    )}
                   </td>
                   <td className="py-4 px-4 text-gray-600">{suggestion.volume}L</td>
                   <td className="py-4 px-4">

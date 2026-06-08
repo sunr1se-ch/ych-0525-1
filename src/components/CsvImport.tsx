@@ -1,7 +1,15 @@
 import { useState, useRef } from 'react';
-import { Upload, FileText, CheckCircle, XCircle, Loader2, Download } from 'lucide-react';
+import { Upload, FileText, CheckCircle, XCircle, Loader2, Download, AlertTriangle } from 'lucide-react';
 import { temperaturesApi } from '../services/api';
 import type { ImportResult } from '../types';
+
+interface ApiError extends Error {
+  response?: {
+    data?: {
+      error?: string;
+    };
+  };
+}
 
 interface CsvImportProps {
   onImportSuccess: () => void;
@@ -56,11 +64,12 @@ export default function CsvImport({ onImportSuccess }: CsvImportProps) {
           onImportSuccess();
         }
       }
-    } catch (err: any) {
+    } catch (err) {
+      const apiError = err as ApiError;
       setResult({
         success: false,
         imported: 0,
-        errors: [err.response?.data?.error || err.message || '导入失败'],
+        errors: [apiError.response?.data?.error || apiError.message || '导入失败'],
       });
     } finally {
       setIsImporting(false);
@@ -145,21 +154,35 @@ export default function CsvImport({ onImportSuccess }: CsvImportProps) {
       {result && (
         <div
           className={`mt-4 p-4 rounded-xl ${
-            result.success
+            result.success && result.errors.length === 0
               ? 'bg-green-50 border border-green-200'
+              : result.success && result.errors.length > 0
+              ? 'bg-amber-50 border border-amber-200'
               : 'bg-red-50 border border-red-200'
           }`}
         >
           <div className="flex items-start gap-3">
-            {result.success ? (
+            {result.success && result.errors.length === 0 ? (
               <CheckCircle className="w-5 h-5 text-green-500 mt-0.5 flex-shrink-0" />
+            ) : result.success && result.errors.length > 0 ? (
+              <AlertTriangle className="w-5 h-5 text-amber-500 mt-0.5 flex-shrink-0" />
             ) : (
               <XCircle className="w-5 h-5 text-red-500 mt-0.5 flex-shrink-0" />
             )}
             <div className="flex-1">
-              <p className={`font-medium ${result.success ? 'text-green-800' : 'text-red-800'}`}>
-                {result.success
+              <p className={`font-medium ${
+                result.success && result.errors.length === 0
+                  ? 'text-green-800'
+                  : result.success && result.errors.length > 0
+                  ? 'text-amber-800'
+                  : 'text-red-800'
+              }`}>
+                {result.success && result.errors.length === 0
                   ? `导入成功！共导入 ${result.imported} 条记录`
+                  : result.success && result.errors.length > 0
+                  ? `部分成功！已导入 ${result.imported} 条，${result.errors.length} 条失败`
+                  : result.imported > 0
+                  ? `导入部分失败，成功导入 ${result.imported} 条`
                   : '导入失败'}
               </p>
               {result.errors.length > 0 && (
@@ -167,7 +190,13 @@ export default function CsvImport({ onImportSuccess }: CsvImportProps) {
                   {result.errors.slice(0, 5).map((error, i) => (
                     <li
                       key={i}
-                      className={`text-sm ${result.success ? 'text-green-600' : 'text-red-600'}`}
+                      className={`text-sm ${
+                        result.success && result.errors.length === 0
+                          ? 'text-green-600'
+                          : result.success && result.errors.length > 0
+                          ? 'text-amber-600'
+                          : 'text-red-600'
+                      }`}
                     >
                       • {error}
                     </li>

@@ -6,9 +6,24 @@ import FilterBar from '../components/FilterBar';
 import TempChart from '../components/TempChart';
 import TurnSuggestionList from '../components/TurnSuggestionList';
 import CsvImport from '../components/CsvImport';
+import Toast from '../components/Toast';
 import { binsApi, analysisApi } from '../services/api';
 import type { CompostBin, AnalysisResult } from '../types';
 import { getDateRange, getToday, formatDateCN } from '../utils/format';
+
+interface ToastMessage {
+  id: number;
+  message: string;
+  type: 'error' | 'success' | 'warning';
+}
+
+interface ApiError extends Error {
+  response?: {
+    data?: {
+      error?: string;
+    };
+  };
+}
 
 export default function Home() {
   const [bins, setBins] = useState<CompostBin[]>([]);
@@ -17,6 +32,17 @@ export default function Home() {
   const [selectedBins, setSelectedBins] = useState<string[]>([]);
   const [dateRange, setDateRange] = useState(getDateRange(30));
   const [todayImported, setTodayImported] = useState(0);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [dateRangeError, setDateRangeError] = useState<string | null>(null);
+
+  const showToast = useCallback((message: string, type: 'error' | 'success' | 'warning' = 'error') => {
+    const id = Date.now();
+    setToasts(prev => [...prev, { id, message, type }]);
+  }, []);
+
+  const removeToast = useCallback((id: number) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -38,10 +64,13 @@ export default function Home() {
       }
     } catch (error) {
       console.error('Failed to load data:', error);
+      const apiError = error as ApiError;
+      const errorMessage = apiError.response?.data?.error || apiError.message || '数据加载失败，请稍后重试';
+      showToast(errorMessage, 'error');
     } finally {
       setLoading(false);
     }
-  }, [selectedBins, dateRange]);
+  }, [selectedBins, dateRange, showToast]);
 
   useEffect(() => {
     loadData();
@@ -49,10 +78,16 @@ export default function Home() {
 
   const handleConfirmTurn = async (binId: string) => {
     try {
-      await binsApi.confirmTurn(binId, getToday());
+      const response = await binsApi.confirmTurn(binId, getToday());
+      if (response.success) {
+        showToast('翻堆确认成功', 'success');
+      }
       await loadData();
     } catch (error) {
       console.error('Failed to confirm turn:', error);
+      const apiError = error as ApiError;
+      const errorMessage = apiError.response?.data?.error || apiError.message || '翻堆确认失败，请稍后重试';
+      showToast(errorMessage, 'error');
     }
   };
 
@@ -66,6 +101,11 @@ export default function Home() {
   };
 
   const handleDateChange = (startDate: string, endDate: string) => {
+    if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+      setDateRangeError('开始日期不能大于结束日期');
+    } else {
+      setDateRangeError(null);
+    }
     setDateRange({ startDate, endDate });
   };
 
@@ -118,13 +158,22 @@ export default function Home() {
             </div>
             <div className="text-right">
               <p className="text-sm text-gray-500">当前日期</p>
-              <p className="font-semibold text-[#2D5A27]">{formatDateCN(dayjs())}</p>
+              <p className="font-semibold text-[#2D5A27]">{formatDateCN(dayjs().toDate())}</p>
             </div>
           </div>
         </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-6 py-8">
+        {toasts.map(toast => (
+          <Toast
+            key={toast.id}
+            message={toast.message}
+            type={toast.type}
+            onClose={() => removeToast(toast.id)}
+          />
+        ))}
+
         {loading && (
           <div className="flex items-center justify-center py-20">
             <div className="w-12 h-12 border-4 border-[#2D5A27]/20 border-t-[#2D5A27] rounded-full animate-spin" />
@@ -134,6 +183,16 @@ export default function Home() {
 
         {!loading && (
           <>
+            {dateRangeError && (
+              <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-red-800 font-medium">{dateRangeError}</p>
+                  <p className="text-red-600 text-sm">请检查日期范围设置，避免误以为没有数据</p>
+                </div>
+              </div>
+            )}
+
             <FilterBar
               bins={bins}
               selectedBins={selectedBins}

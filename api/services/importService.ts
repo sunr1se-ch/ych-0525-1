@@ -61,6 +61,7 @@ export function importTemperatureCsv(filePath: string): Promise<ImportResult> {
           }
         })
         .on('end', () => {
+          const totalRows = records.length + results.errors.length;
           const stmt = db.prepare(
             `INSERT OR REPLACE INTO temperature_records (id, bin_number, record_date, core_temp, surface_temp) 
              VALUES (?, ?, ?, ?, ?)`
@@ -81,6 +82,10 @@ export function importTemperatureCsv(filePath: string): Promise<ImportResult> {
               if (err) {
                 results.success = false;
                 results.errors.push(err.message);
+              } else if (results.imported === 0 && totalRows > 0) {
+                results.success = false;
+              } else if (results.errors.length > 0 && results.imported > 0) {
+                results.success = true;
               }
               fs.unlinkSync(filePath);
               resolve(results);
